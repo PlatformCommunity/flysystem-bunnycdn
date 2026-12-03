@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **HS256 token authentication** - opt in with `setTokenAuthScheme('hs256')` to sign temporary URLs with Bunny's [HS256 scheme](https://bunny.net/docs/cdn/security/token-authentication/advanced). Supports `userIp` (IP lock, IPv6 masked to its /64), `tokenPath` (directory tokens) and `tokenIgnoreParams` options. The default `legacy` scheme is unchanged.
+
 ## [v3.4.1] - 2026-08-15
 
 ### Fixed
