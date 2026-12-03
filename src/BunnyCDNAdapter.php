@@ -40,7 +40,18 @@ class BunnyCDNAdapter implements ChecksumProvider, FilesystemAdapter, PublicUrlG
 {
     use CalculateChecksumFromStream;
 
+    public const TOKEN_AUTH_SCHEME_LEGACY = 'legacy';
+
+    public const TOKEN_AUTH_SCHEME_HS256 = 'hs256';
+
+    /**
+     * Per-call options that control token signing rather than being added to the URL.
+     */
+    private const TOKEN_OPTIONS = ['userIp', 'tokenPath', 'tokenIgnoreParams'];
+
     private string $token_auth_key = '';
+
+    private string $token_auth_scheme = self::TOKEN_AUTH_SCHEME_LEGACY;
 
     /**
      * @param  string  $root  Path prefix all operations are scoped to. This is the
@@ -60,6 +71,22 @@ class BunnyCDNAdapter implements ChecksumProvider, FilesystemAdapter, PublicUrlG
     public function setTokenAuthKey(string $tokenAuthKey): BunnyCDNAdapter
     {
         $this->token_auth_key = $tokenAuthKey;
+
+        return $this;
+    }
+
+    /**
+     * Set the token authentication scheme used for temporaryUrls: 'legacy' (SHA256, the default) or 'hs256'.
+     *
+     * @see https://bunny.net/docs/cdn/security/token-authentication/advanced
+     */
+    public function setTokenAuthScheme(string $scheme): BunnyCDNAdapter
+    {
+        if (! \in_array($scheme, [self::TOKEN_AUTH_SCHEME_LEGACY, self::TOKEN_AUTH_SCHEME_HS256], true)) {
+            throw new \InvalidArgumentException("Unsupported BunnyCDN token auth scheme [{$scheme}], expected 'legacy' or 'hs256'.");
+        }
+
+        $this->token_auth_scheme = $scheme;
 
         return $this;
     }
@@ -543,6 +570,16 @@ class BunnyCDNAdapter implements ChecksumProvider, FilesystemAdapter, PublicUrlG
         // convert our expiration to a unix timestamp
         $expiration = $expiresAt->getTimestamp();
 
+        if ($this->token_auth_scheme === self::TOKEN_AUTH_SCHEME_HS256) {
+            return $this->hs256TemporaryUrl($path, $expiration, $config);
+        }
+
+        foreach (self::TOKEN_OPTIONS as $option) {
+            if ($config->get($option) !== null) {
+                throw new UnableToGenerateTemporaryUrl("The `{$option}` option needs the hs256 token auth scheme, see `setTokenAuthScheme`.", $path);
+            }
+        }
+
         // extract elements from our path
         $parts = parse_url($path);
         $path = str_starts_with($parts['path'], '/') ? $path : '/'.$path;
@@ -586,7 +623,85 @@ class BunnyCDNAdapter implements ChecksumProvider, FilesystemAdapter, PublicUrlG
             ? $expiration
             : (new \DateTimeImmutable('now'))->modify('+'.(int) $expiration.' minutes');
 
-        return $this->temporaryUrl($path, $expiresAt, new Config($options === [] ? [] : ['withQueryParams' => $options]));
+        // token options control signing, everything else is a query parameter
+        $tokenOptions = array_intersect_key($options, array_flip(self::TOKEN_OPTIONS));
+        $queryParams = array_diff_key($options, $tokenOptions);
+
+        return $this->temporaryUrl($path, $expiresAt, new Config(
+            $tokenOptions + ($queryParams === [] ? [] : ['withQueryParams' => $queryParams])
+        ));
+    }
+
+    /**
+     * Sign a URL with Bunny's HS256 token authentication.
+     *
+     * token = "HS256-" + flags + base64url(HMAC-SHA256(key, signature_path + expires + user_ip + signing_data))
+     *
+     * Matches Bunny's reference signer: the IP is signed as packed bytes (IPv6 masked to its /64)
+     * and is never added to the URL, and signing_data is the sorted params as raw key=value pairs.
+     */
+    private function hs256TemporaryUrl(string $path, int $expiration, Config $config): string
+    {
+        if (filter_var($path, FILTER_VALIDATE_URL)) {
+            throw new UnableToGenerateTemporaryUrl('HS256 temporary URLs need a path relative to the pull zone, not a full URL.', $path);
+        }
+
+        $parts = parse_url($path);
+        $path = '/'.ltrim(($this->root !== '' ? $this->root.'/' : '').ltrim($parts['path'] ?? '', '/'), '/');
+
+        parse_str($parts['query'] ?? '', $params);
+
+        if (($queryParams = $config->get('withQueryParams')) && is_array($queryParams)) {
+            $params = array_merge($params, $queryParams);
+        }
+
+        unset($params['token'], $params['expires']);
+
+        if ($config->get('tokenIgnoreParams')) {
+            $params['token_ignore_params'] = 'true';
+        }
+
+        $tokenPath = $config->get('tokenPath');
+
+        if ($tokenPath !== null) {
+            $params['token_path'] = (string) $tokenPath;
+        }
+
+        ksort($params);
+
+        // with token_ignore_params, only token_* params are signed - the rest stay on the URL unsigned
+        $signed = $config->get('tokenIgnoreParams')
+            ? array_filter($params, fn ($key) => str_starts_with((string) $key, 'token_'), ARRAY_FILTER_USE_KEY)
+            : $params;
+
+        $signingData = implode('&', array_map(fn ($k, $v) => $k.'='.$v, array_keys($signed), $signed));
+
+        $userIp = (string) $config->get('userIp', '');
+        $ipBytes = $userIp === '' ? '' : $this->packUserIp($userIp, $path);
+
+        $hash = hash_hmac('sha256', ($tokenPath ?? $path).$expiration.$ipBytes.$signingData, $this->token_auth_key, true);
+        $token = 'HS256-'.($ipBytes === '' ? '' : '1-').str_replace(['+', '/', '='], ['-', '_', ''], base64_encode($hash));
+
+        return rtrim($this->pullzone_url, '/')
+            .implode('/', array_map('rawurlencode', explode('/', $path)))
+            .'?token='.$token
+            .'&expires='.$expiration
+            .($params ? '&'.http_build_query($params, '', '&', PHP_QUERY_RFC3986) : '');
+    }
+
+    /**
+     * Pack an IP for signing. IPv6 is masked to its /64, IPv4 is signed as given,
+     * so signing a network address such as 203.0.113.0 locks the token to that /24.
+     */
+    private function packUserIp(string $userIp, string $path): string
+    {
+        $bytes = filter_var($userIp, FILTER_VALIDATE_IP) ? inet_pton($userIp) : false;
+
+        if ($bytes === false) {
+            throw new UnableToGenerateTemporaryUrl("Invalid userIp [{$userIp}].", $path);
+        }
+
+        return \strlen($bytes) === 16 ? substr($bytes, 0, 8).str_repeat("\0", 8) : $bytes;
     }
 
     private function buildSigningKey($path, int $expiration, array $params): string
