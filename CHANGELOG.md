@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [v3.4.2] - 2026-12-09
+
 ### Added
 
 - Support for `guzzlehttp/guzzle` `^8.0` alongside `^7.4`.
@@ -74,6 +76,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 For releases prior to v3.3.5, see the [GitHub releases page](https://github.com/PlatformCommunity/flysystem-bunnycdn/releases).
 
+[Unreleased]: https://github.com/PlatformCommunity/flysystem-bunnycdn/compare/v3.4.2...HEAD
+[v3.4.2]: https://github.com/PlatformCommunity/flysystem-bunnycdn/compare/v3.4.1...v3.4.2
 [v3.4.1]: https://github.com/PlatformCommunity/flysystem-bunnycdn/compare/v3.4.0...v3.4.1
 [v3.4.0]: https://github.com/PlatformCommunity/flysystem-bunnycdn/compare/v3.3.10...v3.4.0
 [v3.3.10]: https://github.com/PlatformCommunity/flysystem-bunnycdn/compare/v3.3.8...v3.3.10
