@@ -77,6 +77,28 @@ _Note: You can also use your own domain name if it's configured in the pull zone
 
 Once you add your pull zone, you can use the `->getUrl($path)`, or in Laravel, the `->url($path)` command to get the fully qualified public URL of your BunnyCDN assets.
 
+### Temporary URLs with HS256 token authentication
+
+By default, temporary URLs are signed with Bunny's original SHA256 token scheme. To use the newer [HS256 scheme](https://bunny.net/docs/cdn/security/token-authentication/advanced), opt in on the adapter:
+
+```php
+$adapter->setTokenAuthKey('token-auth-signing-key');
+$adapter->setTokenAuthScheme(BunnyCDNAdapter::TOKEN_AUTH_SCHEME_HS256); // 'legacy' (default) or 'hs256'
+
+$filesystem->temporaryUrl('videos/intro.mp4', new DateTimeImmutable('+1 hour'), [
+    'userIp' => '203.0.113.7',    // optional - lock the URL to this client IP
+    'tokenPath' => '/videos/',    // optional - sign a directory so the token works for every file below it
+    'tokenIgnoreParams' => true,  // optional - only sign token_* params, so other params can change freely
+    'withQueryParams' => ['width' => 400],
+]);
+```
+
+In Laravel, pass the same keys as options, e.g. `Storage::disk('bunnycdn')->temporaryUrl($path, now()->addHour(), ['userIp' => $request->ip()])`. Any other option keys are added as query parameters.
+
+`userIp` is signed into the token but never added to the URL. IPv6 addresses are masked to their `/64`, and signing an IPv4 network address such as `203.0.113.0` accepts any client in that `/24`. Only use an IP lock when you know the client's real IP. Behind a load balancer or proxy, make sure your app trusts it (in Laravel, configure trusted proxies), or every URL will be locked to the proxy's IP. Bunny also needs Token IP Validation enabled on the pull zone, which serves IPv4 only unless the zone is set to IPv6 only.
+
+`userIp`, `tokenPath` and `tokenIgnoreParams` need the `hs256` scheme. Passing them with the legacy scheme throws an exception.
+
 ## Usage in Laravel 9 & up
 
 To add BunnyCDN adapter as a custom storage adapter in Laravel 9, install using the `v3` composer installer.
