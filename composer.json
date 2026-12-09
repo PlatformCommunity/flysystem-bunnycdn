@@ -12,7 +12,7 @@
         "php": "^8.3",
         "league/flysystem": "^3.16",
         "ext-json": "*",
-        "guzzlehttp/guzzle": "^7.4",
+        "guzzlehttp/guzzle": "^7.4 || ^8.0",
         "league/mime-type-detection": "^1.11"
     },
     "require-dev": {

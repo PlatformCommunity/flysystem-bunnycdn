@@ -277,4 +277,35 @@ class ClientTest extends TestCase
         $client->list('folder');
         $this->assertSame('https://storage.bunnycdn.com/test_storage_zone/folder/', $capturedUri);
     }
+
+    public function test_make_directory_sends_content_length_as_string(): void
+    {
+        $capturedRequest = null;
+        $client = new BunnyCDNClient('test_storage_zone', 'api-key');
+        $client->guzzleClient = new Client([
+            'handler' => function ($request) use (&$capturedRequest) {
+                $capturedRequest = $request;
+
+                return new Response(201);
+            },
+        ]);
+
+        $client->make_directory('folder');
+
+        $this->assertSame(['0'], $capturedRequest->getHeader('Content-Length'));
+    }
+
+    public function test_upload_request_for_stream_sends_content_length_as_string(): void
+    {
+        $stream = fopen('php://memory', 'r+');
+        fwrite($stream, 'hello');
+        rewind($stream);
+
+        $client = new BunnyCDNClient('test_storage_zone', 'api-key');
+        $request = $client->getUploadRequest('file.txt', $stream);
+
+        $this->assertSame(['5'], $request->getHeader('Content-Length'));
+
+        fclose($stream);
+    }
 }

@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Support for `guzzlehttp/guzzle` `^8.0` alongside `^7.4`.
+
+### Fixed
+
+- `make_directory()` and stream uploads sent `Content-Length` as an integer header value, which `guzzlehttp/psr7` 3 (required by Guzzle 8) rejects with an `InvalidArgumentException`, so `createDirectory()` and `writeStream()` failed on Guzzle 8. The value is now sent as a string, which psr7 2 accepts as well.
+
 ## [v3.4.1] - 2026-08-15
 
 ### Fixed
