@@ -149,7 +149,7 @@ class BunnyCDNClient
         if (is_resource($contents)) {
             $fstat = fstat($contents);
             if (isset($fstat['size'])) {
-                $headers['Content-Length'] = $fstat['size'];
+                $headers['Content-Length'] = (string) $fstat['size'];
             }
         }
 
@@ -181,7 +181,7 @@ class BunnyCDNClient
     {
         try {
             return $this->request($this->createRequest(Util::normalizePath($path).'/', 'PUT', [
-                'Content-Length' => 0,
+                'Content-Length' => '0',
             ]));
             // @codeCoverageIgnoreStart
         } catch (GuzzleException $e) {
